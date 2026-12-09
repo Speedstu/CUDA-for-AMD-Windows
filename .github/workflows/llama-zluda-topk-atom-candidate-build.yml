@@ -130,6 +130,8 @@ jobs:
             -DGGML_CUDA_NO_PEER_COPY=ON ^
             -DGGML_CUDA_FA=OFF ^
             -DGGML_CUDA_NCCL=OFF ^
+            -DLLAMA_BUILD_NUMBER=10978 ^
+            -DLLAMA_USE_PREBUILT_UI=OFF ^
             -DLLAMA_OPENSSL=OFF ^
             "-DCMAKE_CUDA_ARCHITECTURES=75-virtual;80-virtual"
           cmake --build build --config Release -j 2 --target llama-cli

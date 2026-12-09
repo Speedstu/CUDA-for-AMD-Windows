@@ -101,6 +101,9 @@ def main():
             data = json.loads(child.stdout.strip())
             assert data["dll"] == name and data["symbol"] == symbol
             assert len(data["sha256"]) == 64 and data["elapsed_s"] < 5
+            assert data["status"] != 0 and not data["handle_created"], data
+            if name.lower().startswith("cublas"):
+                assert data["status"] == 1, f"Expected CUBLAS_STATUS_NOT_INITIALIZED: {data}"
             print(f"PASS: {name}/{symbol} returned status {data['status']} "
                   f"in {data['elapsed_s']}s without a modal stall "
                   f"(elapsed subprocess {time.perf_counter()-start:.2f}s)")

@@ -1,0 +1,117 @@
+diff --git a/cuda_types/src/cublas.rs b/cuda_types/src/cublas.rs
+--- a/cuda_types/src/cublas.rs
++++ b/cuda_types/src/cublas.rs
+@@ -389,11 +389,70 @@
+ };
+ impl From<rocblas_sys::rocblas_error> for cublasError_t {
+     fn from(error: rocblas_sys::rocblas_error) -> Self {
+-        Self(error.0)
++        // ROCm and CUDA status numbers have different meanings.
++        match error.0.get() {
++            1 => Self::NOT_INITIALIZED,
++            2 => Self::NOT_SUPPORTED,
++            3 => Self::INVALID_VALUE,
++            4 => Self::INVALID_VALUE,
++            5 => Self::ALLOC_FAILED,
++            6 => Self::INTERNAL_ERROR,
++            7 => Self::INTERNAL_ERROR,
++            8 => Self::INTERNAL_ERROR,
++            9 => Self::INTERNAL_ERROR,
++            10 => Self::INTERNAL_ERROR,
++            11 => Self::INVALID_VALUE,
++            12 => Self::INTERNAL_ERROR,
++            13 => Self::EXECUTION_FAILED,
++            14 => Self::NOT_SUPPORTED,
++            15 => Self::ARCH_MISMATCH,
++            _ => Self::INTERNAL_ERROR,
++        }
+     }
+ }
+ impl From<hipblaslt_sys::hipblasLtError> for cublasError_t {
+     fn from(error: hipblaslt_sys::hipblasLtError) -> Self {
+-        Self(error.0)
++        match error.0.get() {
++            1 => Self::NOT_INITIALIZED,
++            2 => Self::ALLOC_FAILED,
++            3 => Self::INVALID_VALUE,
++            4 => Self::MAPPING_ERROR,
++            5 => Self::EXECUTION_FAILED,
++            6 => Self::INTERNAL_ERROR,
++            7 => Self::NOT_SUPPORTED,
++            8 => Self::ARCH_MISMATCH,
++            9 => Self::INVALID_VALUE,
++            10 => Self::INVALID_VALUE,
++            11 => Self::INTERNAL_ERROR,
++            _ => Self::INTERNAL_ERROR,
++        }
+     }
+ }
++
++#[cfg(test)]
++mod cublas_status_translation {
++    use super::*;
++    use core::num::NonZeroU32;
++
++    #[test]
++    fn rocblas_status_codes() {
++        let expected = [1, 15, 7, 7, 3, 14, 14, 14, 14, 14, 7, 14, 13, 15, 8];
++        for (i, code) in expected.into_iter().enumerate() {
++            let raw = rocblas_sys::rocblas_error(NonZeroU32::new(i as u32 + 1).unwrap());
++            assert_eq!(cublasError_t::from(raw).0.get(), code);
++        }
++        let unknown = rocblas_sys::rocblas_error(NonZeroU32::new(999).unwrap());
++        assert_eq!(cublasError_t::from(unknown), cublasError_t::INTERNAL_ERROR);
++    }
++
++    #[test]
++    fn hipblaslt_status_codes() {
++        let expected = [1, 3, 7, 11, 13, 14, 15, 8, 7, 7, 14];
++        for (i, code) in expected.into_iter().enumerate() {
++            let raw = hipblaslt_sys::hipblasLtError(NonZeroU32::new(i as u32 + 1).unwrap());
++            assert_eq!(cublasError_t::from(raw).0.get(), code);
++        }
++        let unknown = hipblaslt_sys::hipblasLtError(NonZeroU32::new(999).unwrap());
++        assert_eq!(cublasError_t::from(unknown), cublasError_t::INTERNAL_ERROR);
++    }
++}
+diff --git a/zluda_blas/src/lib.rs b/zluda_blas/src/lib.rs
+--- a/zluda_blas/src/lib.rs
++++ b/zluda_blas/src/lib.rs
+@@ -89,6 +89,6 @@
+             impl RocblasVtable {
+                 pub unsafe fn new() -> Result<Self, rocblas_error> {
+-                    let hmodule = zluda_windows::try_load_from_self_or_hip_with_message(&["rocblas.dll"]).ok_or(rocblas_error::internal_error)?;
++                    let hmodule = zluda_windows::try_load_from_self_or_hip_with_message(&["rocblas.dll"]).ok_or(rocblas_error::invalid_handle)?;
+                     let lib = libloading::os::windows::Library::from_raw(hmodule.0 as _);
+                     $(
+                         let $fn_name = *lib.get::<unsafe extern "C" fn($($arg_id: $arg_type),*) -> $ret_type>(concat!(stringify!($fn_name), "\0").as_bytes()).map_err(|_| rocblas_error::internal_error)?;
+diff --git a/zluda_blaslt/src/lib.rs b/zluda_blaslt/src/lib.rs
+--- a/zluda_blaslt/src/lib.rs
++++ b/zluda_blaslt/src/lib.rs
+@@ -86,6 +86,6 @@
+             impl HipblasltVtable {
+                 pub unsafe fn new() -> Result<Self, hipblasLtError> {
+-                    let hmodule = zluda_windows::try_load_from_self_or_hip_with_message(&["hipblaslt.dll", "libhipblaslt.dll"]).ok_or(hipblasLtError::INTERNAL_ERROR)?;
++                    let hmodule = zluda_windows::try_load_from_self_or_hip_with_message(&["hipblaslt.dll", "libhipblaslt.dll"]).ok_or(hipblasLtError::NOT_INITIALIZED)?;
+                     let lib = libloading::os::windows::Library::from_raw(hmodule.0 as _);
+                     $(
+                         let $fn_name = *lib.get::<unsafe extern "C" fn($($arg_id: $arg_type),*) -> $ret_type>(concat!(stringify!($fn_name), "\0").as_bytes()).map_err(|_| hipblasLtError::INTERNAL_ERROR)?;
+diff --git a/zluda_blas/src/impl.rs b/zluda_blas/src/impl.rs
+--- a/zluda_blas/src/impl.rs
++++ b/zluda_blas/src/impl.rs
+@@ -72,8 +72,13 @@
+     let cublaslt_file_name = get_cublaslt_file_name(file).ok_or(cublasError_t::INTERNAL_ERROR)?;
+     self_path.pop();
+     self_path.push(cublaslt_file_name);
+-    let blas_lt_library = unsafe { libloading::Library::new(self_path) }
+-        .map_err(|_| cublasError_t::INTERNAL_ERROR)?;
++    let blas_lt_library = unsafe { libloading::Library::new(&self_path) }
++        .map_err(|_| {
++            use std::io::Write;
++            let _ = writeln!(std::io::stderr().lock(),
++                "[zluda-dependency] could not load cuBLASLt sibling: {}", self_path.display());
++            cublasError_t::NOT_INITIALIZED
++        })?;
+     let mut blas_lt: usize = 0;
+     let cublaslt_create = unsafe {
+         blas_lt_library
