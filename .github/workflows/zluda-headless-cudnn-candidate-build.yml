@@ -7,6 +7,7 @@ on:
       - '.github/workflows/zluda-headless-cudnn-candidate-build.yml'
       - 'patches/zluda-v7-preview10/headless-loader-cudnn-property-candidate.patch'
       - 'patches/zluda-v7-preview10/series.json'
+      - 'patches/zluda-v7-preview10/cublas-status-candidate.patch'
       - 'tests/test_zluda_headless_loader.py'
       - 'scripts/apply-zluda-patches.ps1'
       - 'tests/test_zluda_other_shims_headless.py'
@@ -65,6 +66,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Series apply failed' }
           git -C zluda-upstream diff --check
           if ($LASTEXITCODE -ne 0) { throw 'Patched source whitespace check failed' }
+
+      - name: Verify cuBLAS ABI status translation
+        shell: pwsh
+        run: |
+          cargo +1.96.0 test --manifest-path zluda-upstream/Cargo.toml -p cuda_types --lib cublas_status_translation --release
+          if ($LASTEXITCODE -ne 0) { throw 'cuBLAS error mapping regression failed' }
 
       - name: Compile experimental ZLUDA cuDNN and other HIP-dependent shims
         shell: pwsh

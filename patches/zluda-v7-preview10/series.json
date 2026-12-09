@@ -91,6 +91,15 @@
         "cudnn_missing_miopen_headless",
         "cudnn_get_property"
       ]
+    },
+    {
+      "order": 90,
+      "file": "cublas-status-candidate.patch",
+      "status": "candidate",
+      "purpose": "Translate ROCm BLAS errors to CUDA ABI status values; report missing backend as not initialized",
+      "required_probes": [
+        "cublas_status_translation"
+      ]
     }
   ]
 }
